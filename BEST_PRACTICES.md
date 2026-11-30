@@ -277,8 +277,16 @@ differences of that size are acceptable, use whatever is fastest.
   only where `polya_qc == "PASS"` ([Output columns](https://loganylchen.github.io/krill/output/)).
 - **DTW.** Use the batched functions (`dtw_pairwise`, `dtw_pairwise_varlen`,
   `dtw_multi_position_pairwise`) rather than `dtw_distance` in a loop. Inputs
-  must be finite. Above 2047 samples the GPU resamples and the CPU does not, so
-  the two backends diverge there.
+  must be finite. Above 2047 samples (2046 when the lengths within a call or
+  position differ) the GPU resamples and the CPU does not, so the two backends
+  diverge there; use the CPU if you need the DTW of the full signals. **Use
+  0.1.9 or later for DTW.** Earlier versions padded signals with zeros, which
+  made distances wrong: broadly so for values close to zero (z-normalised
+  signals: 75% of real per-position distances were off, by 5% in the median),
+  and for raw pA when lengths differed and the longest was exactly 127, 255,
+  511, 1023 or 2047 samples (or longer than 2047 on the CPU). On the GPU,
+  distances for signals of about 1000 samples or more could also be wrong.
+  Recompute DTW results obtained with an earlier version.
 
 ## 10. SLURM and containers
 

@@ -250,7 +250,12 @@ for chunk in chunks:
   `polya_length`（见[输出列](https://loganylchen.github.io/krill/zh/output/)）。
 - **DTW。** 用批量函数（`dtw_pairwise`、`dtw_pairwise_varlen`、
   `dtw_multi_position_pairwise`），不要在循环里调 `dtw_distance`。输入必须是有限值。
-  超过 2047 个采样点时 GPU 会重采样而 CPU 不会，两种后端在这个范围内结果不同。
+  超过 2047 个采样点（一次调用或一个位置内长度不同时为 2046）时 GPU 会重采样而 CPU
+  不会，两种后端在这个范围内结果不同；需要完整信号的 DTW 时请用 CPU。**DTW 请使用 0.1.9
+  或更高版本。** 更早的版本用 0 做填充，会让距离出错：数值接近 0 时普遍出错（z 标准化的
+  信号：真实的按位置片段里 75% 的距离有偏差，中位偏差 5%）；原始 pA 信号在长度不同、且
+  最长的恰好是 127、255、511、1023 或 2047 个采样点（或在 CPU 上超过 2047）时出错。在
+  GPU 上，约 1000 个采样点以上的信号的距离也可能出错。用更早版本算出的 DTW 结果请重新计算。
 
 ## 10. SLURM 与容器
 

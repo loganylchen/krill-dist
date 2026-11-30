@@ -7,7 +7,7 @@
 > key, dtype, and semantic below is verified against the source. If something is
 > not stated here, do not assume it exists.
 >
-> Describes krill **0.1.8**. Public raw copy:
+> Describes krill **0.1.9**. Public raw copy:
 > <https://raw.githubusercontent.com/loganylchen/krill-dist/main/read4AI.md>.
 > Read §10 (rules for fast and safe use) before writing code; the measurements
 > behind those rules are in
@@ -78,7 +78,7 @@ pip install krill --no-deps --index-url https://loganylchen.github.io/krill-dist
 
 # GPU wheel (CUDA 12.2). The +cu122 local-version label is REQUIRED to get the
 # GPU build (PyPI has no +cu122, so this pin is self-protecting).
-pip install "krill==0.1.8+cu122" --no-deps \
+pip install "krill==0.1.9+cu122" --no-deps \
     --index-url https://loganylchen.github.io/krill-dist/cu122/simple/
 
 # The GPU wheel needs the CUDA 12 runtime library (libcudart.so.12) on the loader
@@ -94,13 +94,13 @@ krill.built_with_cuda      # bool ATTRIBUTE (not a call): True if compiled with 
 krill.gpu_device_count()   # CALL: >0 device count, 0 none, -1 CPU-only build
 
 from importlib.metadata import version
-version("krill")           # "0.1.8" or "0.1.8+cu122"; there is no krill.__version__
+version("krill")           # "0.1.9" or "0.1.9+cu122"; there is no krill.__version__
 ```
 
 Trap: `built_with_cuda` is a bool attribute; `gpu_device_count` is a function.
 Calling `built_with_cuda()` raises `TypeError`.
 
-Runtime deps: `numpy`, `scipy` (scipy only used by the DTW >2047 resample path).
+Runtime deps: `numpy`, `scipy` (scipy only used by the GPU DTW resampling path, §6).
 Optional file helpers (§7) need `pyslow5` + `pyfastx`. Install them **directly
 from PyPI** — do NOT use `pip install "krill[slow5]"`, because the `krill[...]`
 form re-resolves `krill` itself against PyPI and could pull the unrelated PyPI
@@ -363,10 +363,24 @@ clustering per-position signals in modification detection. It does NOT align
 signal to a reference and is unrelated to `Aligner`.
 
 Backends: GPU (vendored cuDTW++ warp-shuffle kernel `krill._dtw`, only on CUDA
-builds) or CPU (always present, multithreaded). Same local-cost definition
-(squared-euclidean, 3-neighbour min, final sqrt). Divergence point: signals
-longer than **2047** samples are resampled to 2047 on GPU (scipy, lossy) but run
-full-length on CPU, so CPU/GPU results differ above 2047.
+builds) or CPU (always present, multithreaded). Both return the DTW distance of
+the signals as given, converted to float32 (squared-euclidean local cost,
+3-neighbour min, final sqrt; no normalisation, no band): the CPU exactly, the
+GPU to float32 rounding (~1e-6 relative). Signals of different lengths are fine.
+
+Divergence point: the GPU handles at most **2047** samples per signal (2046 when
+the lengths within one call or position differ). Longer signals are resampled
+down to that limit on the GPU (scipy, lossy) but run full-length on the CPU, so
+above the limit only the CPU gives the DTW of the original signals. The limit is
+chosen per call (per position in `dtw_multi_position_pairwise`), so near it a
+pair's GPU distance can depend on the other signals in the call.
+
+**Use krill >= 0.1.9 for DTW.** Earlier versions padded signals with zeros,
+which made distances wrong: broadly for values close to zero (z-normalised
+signals), for raw pA when lengths differed and the longest signal was exactly
+127 / 255 / 511 / 1023 / 2047 samples (or longer than 2047 on the CPU); on the
+GPU, distances for signals of about 1000 samples or more could also be wrong.
+Recompute DTW results obtained with an earlier version.
 
 Availability / selection helpers:
 
