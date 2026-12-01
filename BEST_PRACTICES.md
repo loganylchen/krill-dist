@@ -246,6 +246,19 @@ chunk. `align_stream` keeps what it has already returned, but work it had read
 ahead from your workload is lost when it raises. Restart it with every item you
 have not saved, not by continuing the same iterator.
 
+- **DTW on the GPU** needs no such handling from 0.1.10. With the default
+  `use_gpu=None`, a GPU call that fails at run time is computed on the CPU
+  instead, with a `RuntimeWarning`; with `use_gpu=True` it raises
+  `RuntimeError` (the message starts with `CUDA`). There is no object to
+  rebuild. The usual cause is GPU memory: a pairwise matrix of N signals needs
+  N² × 4 bytes on the device (3.6 GB for 30000 signals), and a GPU `Aligner` in
+  the same process holds 90% of the free memory unless you set `cuda_mem_frac`.
+  After such a failure the GPU can be used again at once. The CPU can be
+  hundreds of times slower on large matrices, so treat the warning as a prompt
+  to free GPU memory. If the GPU itself was lost, GPU calls keep failing (and
+  keep falling back) until the process is restarted. On 0.1.9 and earlier there
+  is no fallback: catch the `RuntimeError` and call again with `use_gpu=False`.
+
 On the GPU the engine writes a progress line per batch to stderr
 (`[align_cuda] Load ...`). Those lines are informational.
 

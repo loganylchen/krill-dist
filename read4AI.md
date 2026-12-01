@@ -7,7 +7,7 @@
 > key, dtype, and semantic below is verified against the source. If something is
 > not stated here, do not assume it exists.
 >
-> Describes krill **0.1.9**. Public raw copy:
+> Describes krill **0.1.10**. Public raw copy:
 > <https://raw.githubusercontent.com/loganylchen/krill-dist/main/read4AI.md>.
 > Read §10 (rules for fast and safe use) before writing code; the measurements
 > behind those rules are in
@@ -78,7 +78,7 @@ pip install krill --no-deps --index-url https://loganylchen.github.io/krill-dist
 
 # GPU wheel (CUDA 12.2). The +cu122 local-version label is REQUIRED to get the
 # GPU build (PyPI has no +cu122, so this pin is self-protecting).
-pip install "krill==0.1.9+cu122" --no-deps \
+pip install "krill==0.1.10+cu122" --no-deps \
     --index-url https://loganylchen.github.io/krill-dist/cu122/simple/
 
 # The GPU wheel needs the CUDA 12 runtime library (libcudart.so.12) on the loader
@@ -94,7 +94,7 @@ krill.built_with_cuda      # bool ATTRIBUTE (not a call): True if compiled with 
 krill.gpu_device_count()   # CALL: >0 device count, 0 none, -1 CPU-only build
 
 from importlib.metadata import version
-version("krill")           # "0.1.9" or "0.1.9+cu122"; there is no krill.__version__
+version("krill")           # "0.1.10" or "0.1.10+cu122"; there is no krill.__version__
 ```
 
 Trap: `built_with_cuda` is a bool attribute; `gpu_device_count` is a function.
@@ -335,6 +335,7 @@ does **not** crash the interpreter on bad input or on a GPU fault. Two layers.
 | `RuntimeError: Unable to cast ...` | a field has the wrong type (e.g. a `str` where a number is expected) | fix the input |
 | `RuntimeError: Aligner.align() is already running ...` | two threads used one `Aligner` | one `Aligner` per thread; the object is still usable |
 | `RuntimeError: GPU runtime failure during align() ...` | a CUDA error or GPU allocation failure during the run | this call produced **no results** and this `Aligner` refuses further work: build a new `Aligner`, or continue with `use_gpu=False` (recipe in §8). Its GPU memory is released at the moment of failure, so a new GPU `Aligner` can be built at once (on 0.1.7 only: `del` the failed one first, or the new one can fail on its next call). If building the new GPU `Aligner` raises (`GPU initialisation error`; reason on stderr), continue on the CPU; the GPU may be unusable for this process, and if it stays so, restart the process |
+| `RuntimeError: CUDA ...` from a `dtw_*` function | a GPU DTW call failed at run time and `use_gpu=True` was given (0.1.10+: with the default `use_gpu=None` the CPU computes the result and a `RuntimeWarning` is issued instead) | free GPU memory, or call with `use_gpu=False`; nothing to rebuild (§6) |
 | `RuntimeError` (other) | construction failed (e.g. `"GPU initialisation error; see stderr"`) or out of memory building a batch | not retryable as is |
 | `TypeError` | calling `built_with_cuda` as a function; a malformed `start` spec in the file helpers | fix the call |
 
@@ -395,6 +396,18 @@ krill.dtw_cleanup()             # effectively a no-op (each DTW call frees its o
 `True` = **require** GPU (raises `RuntimeError` if extension missing or no
 device — note this DIFFERS from `Aligner`, which falls back to CPU), `False` =
 CPU. `num_threads<=0` = auto core count (CPU only; ignored on GPU).
+
+If a GPU DTW call fails at run time (0.1.10 or later): with `use_gpu=None` the
+result is computed on the CPU instead and a `RuntimeWarning` is issued; with
+`use_gpu=True` the call raises `RuntimeError` (message starting with `CUDA`) and
+returns nothing. There is no object to rebuild. The usual cause is GPU memory: a
+pairwise matrix of N signals needs N²×4 bytes on the device (the CPU result
+N²×8 bytes of host memory), and a GPU `Aligner` in the same process holds 90% of
+the free memory unless built with `cuda_mem_frac`; after such a failure the next
+call can use the GPU again. If the GPU itself was lost, GPU calls keep failing
+until the process is restarted. The CPU can be hundreds of times slower on large
+matrices. (0.1.9 and earlier: no fallback; catch the `RuntimeError` and retry
+with `use_gpu=False`.)
 
 Functions (all return float64; matrices are symmetric with zero diagonal):
 
